@@ -1,6 +1,6 @@
 # DATA
 dataset='nuScenes'
-dataroot = './dataset/nuScenes'
+dataroot = '../nuScenes/v1.0-trainval'
 version= 'v1.0-trainval'
 
 xbound = [-30.0, 30.0, 0.15] #60m*30m, bev_size:400*200

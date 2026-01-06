@@ -15,10 +15,10 @@ from .lidar import get_lidar_data
 from .image import normalize_img, img_transform
 from .utils import label_onehot_encoding
 from model.utils.voxel import pad_or_trim_to_np
-from .av2_dataset import AV2PMapNetSemanticDataset
+#from .av2_dataset import AV2PMapNetSemanticDataset
 
 class PMapNetDataset(Dataset):
-    def __init__(self, version, dataroot, data_conf, is_train):
+    def __init__(self, version, dataroot, data_conf, is_train, check_files=True):
         super(PMapNetDataset, self).__init__()
         patch_h = data_conf['ybound'][1] - data_conf['ybound'][0]  
         patch_w = data_conf['xbound'][1] - data_conf['xbound'][0]  
@@ -29,6 +29,7 @@ class PMapNetDataset(Dataset):
         self.data_conf = data_conf
         self.patch_size = (patch_h, patch_w)    
         self.canvas_size = (canvas_h, canvas_w)
+        self.check_files = check_files  # Whether to check file existence
         self.nusc = NuScenes(version=version, dataroot=dataroot, verbose=False)
         self.vector_map = VectorizedLocalMap(dataroot, patch_size=self.patch_size, canvas_size=self.canvas_size, sd_map_path=data_conf['sd_map_path'])
         self.scenes = self.get_scenes(version, is_train)
@@ -47,14 +48,65 @@ class PMapNetDataset(Dataset):
 
         return create_splits_scenes()[split]
 
+    def _check_sample_files_exist(self, samp):
+        """Check if all required files for a sample exist on disk.
+        Returns True if all files exist, False otherwise.
+        """
+        try:
+            # Check camera images
+            for cam in CAMS:
+                samp_data = self.nusc.get('sample_data', samp['data'][cam])
+                imgname = os.path.join(self.nusc.dataroot, samp_data['filename'])
+                if not os.path.exists(imgname):
+                    return False
+            
+            # Check LiDAR data (and previous sweeps if needed)
+            lidar_token = samp['data']['LIDAR_TOP']
+            current_sd_rec = self.nusc.get('sample_data', lidar_token)
+            
+            # Check up to 3 sweeps (as used in get_lidar)
+            nsweeps_to_check = 3
+            for _ in range(nsweeps_to_check):
+                lidar_path = os.path.join(self.nusc.dataroot, current_sd_rec['filename'])
+                if not os.path.exists(lidar_path):
+                    return False
+                
+                # Check if there are previous sweeps
+                if current_sd_rec['prev'] == '':
+                    break
+                else:
+                    current_sd_rec = self.nusc.get('sample_data', current_sd_rec['prev'])
+            
+            return True
+        except Exception as e:
+            # If any error occurs during file checking, skip this sample
+            print(f"Warning: Error checking sample {samp.get('token', 'unknown')}: {e}")
+            return False
+
     def get_samples(self):
         samples = [samp for samp in self.nusc.sample]
         scene_id=[]
         for samp in samples:
             scene_id.append(self.nusc.get('scene', samp['scene_token'])['name'])
 
+        # Filter by scene split
         samples = [samp for samp in samples if 
                     self.nusc.get('scene', samp['scene_token'])['name'] in self.scenes]
+
+        # Filter by file existence - only keep samples where all required files exist
+        if self.check_files:
+            print(f"Filtering samples: {len(samples)} samples before file existence check...")
+            samples_with_files = []
+            skipped_count = 0
+            for samp in samples:
+                if self._check_sample_files_exist(samp):
+                    samples_with_files.append(samp)
+                else:
+                    skipped_count += 1
+            samples = samples_with_files
+            print(f"After file existence check: {len(samples)} samples remain ({skipped_count} skipped due to missing files).")
+        else:
+            print(f"Using {len(samples)} samples (file existence check disabled).")
 
         samples.sort(key=lambda x: (x['scene_token'], x['timestamp'])) 
 
@@ -129,8 +181,8 @@ class PMapNetDataset(Dataset):
 
 
 class PMapNetSemanticDataset(PMapNetDataset):
-    def __init__(self, version, dataroot, data_conf, is_train):
-        super(PMapNetSemanticDataset, self).__init__(version, dataroot, data_conf, is_train)
+    def __init__(self, version, dataroot, data_conf, is_train, check_files=True):
+        super(PMapNetSemanticDataset, self).__init__(version, dataroot, data_conf, is_train, check_files=check_files)
         self.thickness = data_conf['thickness']
 
         self.angle_class = data_conf['angle_class']
@@ -219,9 +271,12 @@ def collate_wrapper(batch):
 
 
 def semantic_dataset(cfg, version, dataroot, data_conf, batch_size, nworkers, dataset_type='nuScenes'):
+    # Check if check_files option is provided in data_conf
+    check_files = data_conf.get('check_files', True)
+    
     if dataset_type == 'nuScenes':
-        train_dataset = PMapNetSemanticDataset(version, dataroot, data_conf, is_train=True)
-        val_dataset = PMapNetSemanticDataset(version, dataroot, data_conf, is_train=False)
+        train_dataset = PMapNetSemanticDataset(version, dataroot, data_conf, is_train=True, check_files=check_files)
+        val_dataset = PMapNetSemanticDataset(version, dataroot, data_conf, is_train=False, check_files=check_files)
     elif dataset_type == 'av2':
         if 'ann_path' in cfg:
             data_conf.update({"ann_path":cfg.ann_path})

@@ -1,6 +1,6 @@
 # DATA
 dataset='nuScenes'
-dataroot = './dataset/nuScenes'
+dataroot = '../nuScenes/v1.0-trainval'
 version= 'v1.0-trainval'
 
 xbound = [-30.0, 30.0, 0.15] # 60m*30m, bev_size:400*200
@@ -16,9 +16,9 @@ sd_map_path='./data_osm/osm'
 # TRAIN
 model = 'pmapnet_hd'
 nepochs = 30
-batch_size = 8
+batch_size = 4
 nworkers = 20
-gpus = [0, 1, 2, 3]
+gpus = [2,3]
 
 # OPT
 lr = 5e-4
@@ -29,6 +29,7 @@ steplr = 10
 
 # CHECK_POINTS
 modelf = None
+modelf_mae = './Work_dir/pretrain_60/model29.pt'  # ← 新增这一行
 
 # LOSS
 scale_seg = 1.0

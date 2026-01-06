@@ -1,6 +1,6 @@
 # DATA
 dataset='nuScenes'
-dataroot = './dataset/'
+dataroot = '../nuScenes/v1.0-trainval'
 version= 'v1.0-trainval'
 
 xbound = [-30, 30.0, 0.15] # 60m*30m, bev_size:400*200
@@ -16,7 +16,7 @@ sd_map_path='./data_osm/osm'
 # TRAIN
 model = 'HDMapNet_fusion'
 nepochs = 30
-batch_size = 16
+batch_size = 8
 nworkers = 10
 gpus = [0, 1, 2, 3]
 
